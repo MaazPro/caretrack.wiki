@@ -1,0 +1,7 @@
+# Error handling
+
+Server route promises are wrapped with `asyncRoute` so failures reach `errorHandler`. The handler maps malformed JSON and Zod validation to `400`, oversized JSON to `413`, Multer failures to `400`, explicit `HttpError` to its status, duplicate MongoDB keys to `409`, and unexpected errors to a logged `500` with the safe message `Something went wrong`. Zod errors have `{ "message": "Invalid request", "details": { "field": ["reason"] } }`; other handled errors generally return `{ "message": "..." }`.
+
+The client Axios response interceptor parses JSON errors returned as blobs by receipt and voucher endpoints. `errorMessage` reads the API `message`, adds up to two field errors when supplied, and uses a connection-specific fallback if no response arrived. Login, claim, AI retry, reimbursement, and binary-download failures show an Ant Design error toast for six seconds. List and detail query failures instead show retryable alert panels. Client-side form validation happens before requests where supported.
+
+The API returns `401` for missing/invalid sessions, `403` for role mismatch, `404` for unknown or unauthorized customer-owned resources, `409` for conflicting claim transitions or voucher state, and `503` when an AI retry is requested without a Gemini key. See [API Reference](https://github.com/MaazPro/caretrack/wiki/API-Reference) and [Troubleshooting](https://github.com/MaazPro/caretrack/wiki/Troubleshooting).

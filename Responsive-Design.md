@@ -1,0 +1,5 @@
+# Responsive design
+
+`client/src/styles.css` defines the layout and two media-query thresholds. At widths below 768 px, the claim table becomes stacked cards, filters become one column, a mobile New claim button replaces the desktop button, and detail/new-claim drawers use full viewport width. The login page hides its large introduction panel and shows the brand above the form. Stats display in two columns. The dashboard uses `Grid.useBreakpoint()` to pass a `mobile` flag to claim components.
+
+At 768–1023 px, spacing tightens and filters may wrap. At desktop widths, the dashboard uses a wider content area, a table for claims, and a side drawer. Admin dashboards show four stat cards; customer dashboards show three. The CSS also styles status cards, collection controls, AI retry spacing, and the issue form. See [Frontend Architecture](https://github.com/MaazPro/caretrack/wiki/Frontend-Architecture) and the [Frontend File Reference](https://github.com/MaazPro/caretrack/wiki/Frontend-File-Reference).

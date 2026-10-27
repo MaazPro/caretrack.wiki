@@ -1,0 +1,9 @@
+# Google Gemini integration
+
+Gemini is optional triage. It returns four advisory fields: `summary`, `category`, `priority`, and `suggestedAction`. The claim status remains an admin decision. The server sends product name, category, optional model number, and issue description; it does not send the receipt bytes.
+
+`analyzeClaim` reads `GEMINI_API_KEY` and `GEMINI_MODEL` from server environment validation. If the key is absent it returns `null`. Otherwise it calls the Gemini `models/<model>:generateContent` REST endpoint with the key in `x-goog-api-key`, requests JSON output with a response schema, and aborts after 45 seconds. It checks HTTP success, parses the expected candidate text, parses JSON, and validates a strict Zod schema. Categories are `Electrical`, `Mechanical`, `Performance`, `Physical Damage`, `Other`; priorities are `LOW`, `MEDIUM`, `HIGH`; text fields are nonempty and at most 1000 characters.
+
+`assessPersistedClaim` runs after claim persistence and the `201` response. A valid analysis sets `aiStatus: COMPLETED`; no analysis sets `UNAVAILABLE`; thrown errors set `FAILED` and are logged. If even the failure-state update fails, that error is logged too. This is an in-process task rather than a durable queue, so a restart can leave `PENDING` behind.
+
+Admins can call the retry endpoint when a claim has no analysis and status is failed, unavailable, missing, or pending with `updatedAt` older than two minutes. A conditional database update claims the retry before the `202` response; assessment then runs asynchronously. No configured key yields `503`, and active or completed work yields `409`. The drawer places Retry AI assessment inside the AI card. The UI polls pending claims. See [Claim Lifecycle](https://github.com/MaazPro/caretrack/wiki/Claim-Lifecycle) and [API Reference](https://github.com/MaazPro/caretrack/wiki/API-Reference).
