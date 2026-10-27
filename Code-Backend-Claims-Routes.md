@@ -67,6 +67,43 @@ This module exports two Express routers. `claimsRouter` handles customer creatio
 | [194–203](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/server/src/routes/claims.ts#L194-L203) | No match becomes `404` for unknown ID or `409` for ineligible work. A successful request returns `202` before calling `assessPersistedClaim` in the background with product text. |
 | [205–206](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/server/src/routes/claims.ts#L205-L206) | The shared binary handlers are bound under `/api/admin/claims/:id/receipt` and `/api/admin/claims/:id/voucher`; the admin router's role middleware still applies. |
 
+## Multi-operation route logic
+
+### Upload and claim creation
+
+For [POST `/api/claims`](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/server/src/routes/claims.ts#L27-L43), the router's `requireAuth` runs first, followed by `requireRole('CUSTOMER')`, then `upload.single('receipt')`, then the async handler. Multer limits file count/size and declared MIME. `claimSchema.parse` validates the text body; `validSignature` compares file bytes with the declared image/PDF type. Receipt creation stores binary data in a separate model. `getEnv().GEMINI_API_KEY` determines the initial AI status. `Claim.create` associates the authenticated customer, receipt ID, random claim number, initial status, and first history entry. If claim creation fails, the catch deletes the just-created receipt and rethrows. A successful `201` response is sent before `assessPersistedClaim` starts; AI failure later changes assessment status, not the already accepted submission.
+
+```ts
+// Source lines 40–42: persistence succeeds before background assessment starts.
+} catch (error) { await Receipt.findByIdAndDelete(receipt.id); throw error; }
+res.status(201).json({ data: claim });
+if (aiEnabled) void assessPersistedClaim(String(claim._id), input);
+```
+
+The [customer list](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/server/src/routes/claims.ts#L45-L55) starts with `customerId: req.auth!.id`, then adds optional exact status and escaped regex search over claim number/product. `Promise.all` runs one sorted/offset/limited/lean page query, one count of matching claims, and two owner-wide counts. `total`/`active`/`resolved` stats therefore describe all the customer's claims, while pagination describes the filtered list. The [detail query](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/server/src/routes/claims.ts#L57-L61) combines validated ID and owner in one filter; missing and other-owner IDs share a `404` path.
+
+### Authorization and review
+
+The receipt and voucher helpers [lines 63–82](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/server/src/routes/claims.ts#L63-L82) can run under either router, but only after that router's role middleware. Each helper loads the claim, then allows an admin or its customer owner. The receipt helper explicitly selects hidden `Receipt.data` and sets stored content type/length, an inline filename extension, `private, no-store`, and `nosniff`. The voucher helper requires reimbursement, looks up customer name, generates PDF bytes on demand, and sets attachment headers. A missing claim, denied owner, missing receipt, or absent voucher produces `404`; the routes do not expose raw bytes before these checks.
+
+The [admin search](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/server/src/routes/claims.ts#L85-L101) applies optional status and AI priority first. For text search it escapes regex metacharacters, finds up to 200 matching user IDs by name, and creates a single `$or` over claim number, product, and those customer IDs. It then runs a paged populated claim query and filtered count alongside global status counts. This user-ID cap can omit later matching customers; it is not comprehensive full-text search. The [review PATCH](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/server/src/routes/claims.ts#L109-L123) parses the body, loads the claim, and checks transitions only when the requested status differs. It blocks direct resolution while a voucher is ready, requires the next index in `statuses`, then records a history item. A provided note, including empty string, is assigned separately; note-only edits create no status-history item. Save and populate precede the `data` response.
+
+### Atomic voucher transitions
+
+The [issue route](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/server/src/routes/claims.ts#L125-L150) validates amount/currency, constructs `amountMinor` by rounding amount × 100, creates a random code, and copies the configured mock address. Its first conditional update matches no voucher **and** `UNDER_REVIEW`, writes the voucher, moves status to `IN_PROGRESS`, and appends history. If no document matches, the second update matches no voucher **and** `IN_PROGRESS`, writes only the voucher, and leaves status/history unchanged. Both updates return the new document. If neither matches, existence lookup distinguishes missing ID (`404`) from wrong state or duplicate voucher (`409`).
+
+```ts
+// Source lines 135–143, reduced to the predicates and effects.
+{ _id: claimId, reimbursement: { $exists: false }, status: 'UNDER_REVIEW' }
+// → set voucher + IN_PROGRESS; append status history
+{ _id: claimId, reimbursement: { $exists: false }, status: 'IN_PROGRESS' }
+// → set voucher only
+```
+
+The [verify route](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/server/src/routes/claims.ts#L152-L160) validates code syntax, requires a claim and ready voucher, compares the code, then returns claim/amount data. It does not update the database. The [collect route](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/server/src/routes/claims.ts#L162-L180) additionally parses the required `originalReceiptVerified: true` attestation, loads and checks current claim/voucher/code, then uses a second database predicate on ID, `IN_PROGRESS`, ready status, and exact code. This final conditional update makes a concurrent second collection fail with `409`; on success it records resolved/collected states, actor and timestamps, receipt verification time, and status history in one document update. The route records staff assertion, not proof of payment transfer.
+
+The [AI retry route](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/server/src/routes/claims.ts#L182-L203) first requires a configured key. Its conditional update requires absent analysis and a failed, unavailable, missing, or stale pending status. If that claim does not match, it distinguishes unknown ID (`404`) from ineligible retry (`409`). A match sets `PENDING`, returns `202`, and starts background assessment with claim text; it does not wait for Gemini. See [AI persistence](https://github.com/MaazPro/caretrack/wiki/Code-Backend-Claim-Analysis-Service) for subsequent success/failure writes.
+
 **Execution flow:** customer upload → receipt and claim persistence → immediate response → optional AI update; admin list/detail → status or reimbursement mutation → updated claim; protected binary requests → ownership/role check → bytes. All route rejections reach `errorHandler` through `asyncRoute`, except Multer upload errors that Express also forwards.
 
 **Security and limits:** authorization occurs before routes; customer detail/downloads enforce ownership. Search input is regex-escaped, uploads are bounded and signature-checked, and binary responses disable caching. The voucher code is returned in claim data to the authorized customer and admin; verification confirms that a code matches the claim but cannot prove physical possession because admins can also view/copy it.

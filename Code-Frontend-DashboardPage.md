@@ -20,6 +20,21 @@ The one dashboard component serves both roles. It owns search/filter/pagination 
 | [34–35](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/pages/DashboardPage.tsx#L34-L35) | Loading renders skeleton; query failure renders retryable alert; nonempty data renders `ClaimList` and server-based pagination text/control. Otherwise Empty distinguishes filtered no-results from no claims, and customer-only unfiltered state offers first-claim action. Pagination changes `page` state, causing a new query. |
 | [36–40](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/pages/DashboardPage.tsx#L36-L40) | Customer-only `NewClaimDrawer` receives open/close/mobile. `ClaimDetailsDrawer` receives selected ID, role, open flag and close callback; selecting a row opens it. Closing sets `selected` to null. |
 
+## Dense query and rendering branches
+
+The [list query](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/pages/DashboardPage.tsx#L25) has three separate jobs. Its key includes role, page, committed search, status, and priority so a changed control selects a distinct cache entry. Its function asks `claimApi.list` for ten rows and sends priority only for admins. Its interval callback polls at four seconds only if **a claim on the currently returned page** has `aiStatus === 'PENDING'`; otherwise it returns `false`. Pending claims on another page do not trigger polling here.
+
+The [search controls](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/pages/DashboardPage.tsx#L33) separate keystrokes (`searchInput`) from submitted query (`search`). Typing changes only input state. Clearing the field also clears committed search and returns to page 1; pressing Search trims the value and returns to page 1. Status and admin-only priority call `setFilter`, which resets the page before setting the chosen filter. The mobile customer New claim button sets the same `newOpen` flag as the desktop button. These controls alter request parameters; the server performs filter validation and role checks.
+
+The [result expression](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/pages/DashboardPage.tsx#L34) evaluates branches in order:
+
+1. `isLoading` displays a skeleton.
+2. Otherwise `isError` displays an alert whose Retry button calls `refetch()`.
+3. Otherwise nonempty `data.data` renders `ClaimList` and pagination. The label computes first row from `(page - 1) * 10 + 1`, caps the final row with `Math.min`, and uses the server's filtered total. Pagination changes `page`, hence the query key.
+4. Otherwise `Empty` chooses filtered no-results text when search/status/priority is set, or role-specific no-claims text. Its first-claim CTA requires customer role and no committed search or status. The CTA condition does **not** check priority, which customers cannot set through this UI.
+
+The [drawer expressions](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/pages/DashboardPage.tsx#L37-L38) mount the new-claim drawer only for customers. The details drawer is always present but receives `open={!!selected}` and an ID only when a claim was selected. Child mutations invalidate claims queries to refresh this page; selected claim detail is fetched separately by its drawer.
+
 **Execution flow:** role route → list query → filters/pagination change query key → select claim or open creation drawer → mutation inside child component invalidates list → dashboard refetches. Presentation role conditions do not replace server authorization.
 
 **Error and security details:** list errors show a Retry alert; detail/new-claim errors are handled in child components. The query sends only allowed priority for admins, but backend roles and filters remain the authority. Search text is trimmed client-side and escaped server-side.
