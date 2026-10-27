@@ -1,0 +1,52 @@
+# Code walkthrough: `client/src/components/ClaimUI.tsx`
+
+**Source commit:** `e9d40ad65d0577448c38c67a9dbde44b65f04578` · [complete source](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx) · **85 physical lines**. Several JSX lines contain many statements; those are unpacked below.
+
+This file groups reusable claim presentation and two drawers. Dashboard imports `ClaimList`, `ClaimDetailsDrawer`, `NewClaimDrawer`, and `statusOptions`; the detail drawer embeds `ReimbursementPanel`.
+
+## Imports, status constants, and display helpers
+
+| Lines | Statement-level explanation |
+| --- | --- |
+| [1–2](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L1-L2) | Ant Design supplies alerts, messages, controls, tables, forms, drawers, timeline and upload UI. The icons label receipt viewing and claim creation. |
+| [3–5](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L3-L5) | TanStack Query supplies fetch/cache/mutation hooks; Day.js formats dates and types the date-picker value; React state tracks the locally selected receipt file. |
+| [6–8](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L6-L8) | `claimApi` calls server routes and `errorMessage` converts failures to toast text. Types constrain props/statuses. `ReimbursementPanel` renders the optional voucher workflow inside details. |
+| [10–14](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L10-L14) | `statusLabels` maps API enum values to human text; `statusColors`/`priorityColors` map them to tag colors. `statusOptions` derives Select values from labels. `nextStatus` encodes only adjacent transitions and has no successor for `RESOLVED`. |
+| [15–16](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L15-L16) | `StatusTag` and `PriorityTag` accept enum props and return colored Ant Design tags; list and drawer views reuse them. |
+| [17](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L17) | `AIAnalysisCard` accepts optional analysis/status/retry callback/loading state. With analysis it renders category/priority, summary, suggested action, and advisory disclaimer. Without analysis it selects pending/failed/unavailable copy. A supplied `onRetry` adds the retry button *inside* the card; `retrying` drives the spinner. It does not call the API itself. |
+
+## Claim list
+
+| Lines | Statement-level explanation |
+| --- | --- |
+| [18–19](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L18-L19) | `ClaimList` receives claims, role, `mobile`, and `onOpen`. On mobile it maps each claim to a clickable card keyed by `_id`, shows number/status/product, a ready-voucher tag only when pending, admin-only customer name, date, optional AI priority, and View. View stops card click propagation so opening occurs once. |
+| [20–28](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L20-L28) | Desktop uses `Table` keyed by `_id`, without client pagination because the server already pages. Clicking a row opens the claim. Columns show number/product/status/date/action; admin-only columns show customer and AI priority. The status column also shows voucher readiness. The View button stops row propagation. Missing populated customer/analysis produces a fallback. |
+
+## Claim detail drawer and queries
+
+| Lines | Statement-level explanation |
+| --- | --- |
+| [31–35](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L31-L35) | The drawer receives selected ID/role/open/close/mobile props. `App.useApp` gets toast messaging; `useQueryClient` gets cache invalidation; `Form.useForm` creates an admin status/note form. The detail query key includes role and ID, runs only with an open drawer and ID, and polls every three seconds while its AI status is `PENDING`. `isLoading`, `isError`, and `refetch` drive fallback views. |
+| [36](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L36) | Admin save mutation calls `claimApi.update`. Success shows a toast, invalidates list/detail queries, and closes the drawer. Failure keeps the drawer open and shows the API message for six seconds. |
+| [37](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L37) | AI retry mutation calls the admin retry route. Success invalidates list/detail and leaves the drawer open; failure shows a six-second toast. `isPending` becomes the AI-card button spinner. |
+| [38–41](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L38-L41) | `canRetry` requires admin role, loaded claim, and no analysis. It permits absent/failed/unavailable status, or pending status whose `updatedAt` is at least two minutes old. The server independently enforces eligibility. |
+| [42–47](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L42-L47) | `viewReceipt` exits without ID, opens a blank tab before awaiting the blob (to avoid popup blocking), creates an object URL, navigates that tab or triggers a fallback download, and schedules URL revocation after one minute. Failure closes the tab and shows a toast. API ownership checks protect the bytes. |
+| [48–49](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L48-L49) | Drawer title uses claim number when loaded, width is full on mobile or 560 px otherwise, and `destroyOnClose` unmounts contents. It renders a skeleton while fetching, a Retry alert on query failure, or detail content when claim data exists. |
+| [50–52](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L50-L52) | Heading shows status/submission date. Admin-only customer card appears when `customerId` was populated. Product card shows name/category/optional model/purchase date, issue text with preserved line breaks, and receipt-view button. |
+| [53–56](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L53-L56) | The AI card receives analysis/status and only an eligible retry callback. Reimbursement panel is keyed by claim ID and voucher state so its local verification/checkbox state resets on state change. Customers see admin note only when present. Timeline maps each history item to a colored status and formatted change time. |
+| [57–60](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L57-L60) | Admin-only Review claim form initializes from current status/note and keys by ID/updated time. Status Select includes current or next status, except `RESOLVED` while voucher awaits collection. Note field caps input at 2000 characters. Save submits the mutation; conditional/render closing lines finish the drawer. |
+
+## New-claim drawer
+
+| Lines | Statement-level explanation |
+| --- | --- |
+| [62–68](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L62-L68) | `ClaimFormValues` includes product text, category, optional model, Day.js purchase date, and description. The drawer owns form and `File|null` state. Creation mutation submits `FormData`; success shows either pending-AI or ordinary success text, resets form/file, invalidates lists, and closes. Failure shows server guidance for six seconds. |
+| [69–74](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L69-L74) | `submit` refuses a missing receipt before network work. It appends exact multipart field names, turns the date into `YYYY-MM-DD`, supplies empty model text when absent, attaches the receipt, then starts the mutation. Server validation still controls acceptance. |
+| [75–80](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L75-L80) | The full/mobile-width drawer contains a vertical form. Product and category are required; category values are listed in the UI. Model is optional. Purchase date uses `DateInput`. Description is required, minimum 15 and maximum 3000 characters, with visible count. |
+| [81](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L81) | Upload accepts one JPEG/PNG/PDF via `accept` and `maxCount`; `beforeUpload` rejects unsupported MIME or over-5-MiB files with a toast/`Upload.LIST_IGNORE`, otherwise stores the `File` and returns `false` to prevent automatic upload. `onRemove` clears file state, and `fileList` reflects it. |
+| [82–85](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L82-L85) | Cancel closes the drawer; Submit shows mutation loading. `DateInput` wraps Ant Design `DatePicker`, passes selected Day.js value upward, disables dates after today, and fills available width. |
+
+**Execution flow:** dashboard chooses a claim → detail query → cards and optional admin mutations; or customer opens new claim → form/file validation → multipart API call → cache invalidation. The UI uses roles for visibility, while the API enforces identity and state transitions.
+
+**Related walkthroughs:** [dashboard](https://github.com/MaazPro/caretrack/wiki/Code-Frontend-DashboardPage), [API layer](https://github.com/MaazPro/caretrack/wiki/Code-Frontend-API), [reimbursement panel](https://github.com/MaazPro/caretrack/wiki/Code-Frontend-ReimbursementPanel), [claim routes](https://github.com/MaazPro/caretrack/wiki/Code-Backend-Claims-Routes).
+The [closing brace at line 29](https://github.com/MaazPro/caretrack/blob/e9d40ad65d0577448c38c67a9dbde44b65f04578/client/src/components/ClaimUI.tsx#L29) ends the preceding component/function block; it adds no separate operation.

@@ -15,3 +15,7 @@
 - [Deployment](https://github.com/MaazPro/caretrack/wiki/Deployment-Overview)
 - [Troubleshooting](https://github.com/MaazPro/caretrack/wiki/Troubleshooting)
 - [Source File Index](https://github.com/MaazPro/caretrack/wiki/Source-File-Index)
+- [Code Walkthroughs](https://github.com/MaazPro/caretrack/wiki/Code-Walkthroughs-Home)
+  - [Frontend code](https://github.com/MaazPro/caretrack/wiki/Frontend-Code-Walkthroughs-Index)
+  - [Backend code](https://github.com/MaazPro/caretrack/wiki/Backend-Code-Walkthroughs-Index)
+  - [Tests and configuration](https://github.com/MaazPro/caretrack/wiki/Tests-and-Configuration-Walkthroughs-Index)
